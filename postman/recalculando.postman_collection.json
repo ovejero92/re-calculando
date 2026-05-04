@@ -1,0 +1,398 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-recalculando-collection",
+    "name": "ReCalculando API",
+    "description": "Colección de smoke + contract tests para el backend de ReCalculando.\n\n**Cómo usarla:**\n\n1. Importá también `recalculando.postman_environment.json` y seleccionalo como env activo arriba a la derecha.\n2. Asegurate de que el backend esté levantado en `BASE_URL` (`http://localhost:4000` por defecto).\n3. (Opcional) Corré el seed (`node backend/scripts/seed.js`) para tener `test@test.com / password123` cargado.\n4. Corré la collection con el Runner — el orden importa: **Auth → Lessons → Progress**. Login setea `JWT_TOKEN` automáticamente, y los requests siguientes lo usan vía `{{JWT_TOKEN}}`.\n\nCada request tiene tests sobre status code, estructura del response y tipos de datos.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "REGISTER_EMAIL",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Pre-request a nivel de collection: garantiza que BASE_URL esté seteado.",
+          "if (!pm.environment.get('BASE_URL')) {",
+          "    throw new Error('Falta la variable BASE_URL. Activá el environment \"ReCalculando - Local\".');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Generamos un email único por corrida para no chocar con un user previo.",
+                  "const ts = Date.now();",
+                  "pm.collectionVariables.set('REGISTER_EMAIL', `postman+${ts}@test.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "",
+                  "pm.test('responde JSON', () => {",
+                  "    pm.response.to.have.header('Content-Type');",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('body tiene token (string no vacío)', () => {",
+                  "    pm.expect(body.token).to.be.a('string');",
+                  "    pm.expect(body.token.length).to.be.greaterThan(20);",
+                  "});",
+                  "",
+                  "pm.test('body.user tiene uid, email y displayName', () => {",
+                  "    pm.expect(body.user).to.be.an('object');",
+                  "    pm.expect(body.user.uid).to.be.a('string');",
+                  "    pm.expect(body.user.email).to.equal(pm.collectionVariables.get('REGISTER_EMAIL'));",
+                  "    pm.expect(body.user.displayName).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{REGISTER_EMAIL}}\",\n  \"password\": \"{{TEST_PASSWORD}}\",\n  \"displayName\": \"{{TEST_DISPLAY_NAME}}\"\n}"
+            },
+            "url": {
+              "raw": "{{BASE_URL}}/api/auth/register",
+              "host": ["{{BASE_URL}}"],
+              "path": ["api", "auth", "register"]
+            },
+            "description": "Crea un usuario nuevo en Firebase Auth y su doc en Firestore. Devuelve un JWT propio (7 días).\n\nUsa un email único por corrida (`postman+<timestamp>@test.com`) para no chocar con runs anteriores."
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('body tiene token y user', () => {",
+                  "    pm.expect(body.token).to.be.a('string');",
+                  "    pm.expect(body.user).to.be.an('object');",
+                  "    pm.expect(body.user.uid).to.be.a('string');",
+                  "    pm.expect(body.user.email).to.equal(pm.environment.get('TEST_EMAIL'));",
+                  "});",
+                  "",
+                  "pm.test('JWT guardado en environment', () => {",
+                  "    pm.environment.set('JWT_TOKEN', body.token);",
+                  "    pm.expect(pm.environment.get('JWT_TOKEN')).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{TEST_EMAIL}}\",\n  \"password\": \"{{TEST_PASSWORD}}\"\n}"
+            },
+            "url": {
+              "raw": "{{BASE_URL}}/api/auth/login",
+              "host": ["{{BASE_URL}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Login con el user de prueba seedeado (`test@test.com / password123`). Si los tests pasan, el JWT queda guardado en `JWT_TOKEN` del environment para los requests siguientes."
+          }
+        },
+        {
+          "name": "Get Me",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('user tiene los campos básicos', () => {",
+                  "    pm.expect(body.user).to.be.an('object');",
+                  "    pm.expect(body.user.uid).to.be.a('string');",
+                  "    pm.expect(body.user.email).to.be.a('string');",
+                  "    pm.expect(body.user.displayName).to.be.a('string');",
+                  "});",
+                  "",
+                  "pm.test('user tiene stats numéricas', () => {",
+                  "    pm.expect(body.user.streak).to.be.a('number');",
+                  "    pm.expect(body.user.bestStreak).to.be.a('number');",
+                  "    pm.expect(body.user.totalPoints).to.be.a('number');",
+                  "    pm.expect(body.user.level).to.be.a('number');",
+                  "    pm.expect(body.user.level).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{JWT_TOKEN}}" }
+            ],
+            "url": {
+              "raw": "{{BASE_URL}}/api/auth/me",
+              "host": ["{{BASE_URL}}"],
+              "path": ["api", "auth", "me"]
+            },
+            "description": "Devuelve el usuario autenticado, incluyendo gamificación (streak, bestStreak, totalPoints, level)."
+          }
+        }
+      ],
+      "description": "Register / Login / Get Me. **Login** es el único que escribe `JWT_TOKEN`."
+    },
+    {
+      "name": "Lessons",
+      "item": [
+        {
+          "name": "Get all lessons",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('responde { lessons: [...] }', () => {",
+                  "    pm.expect(body).to.have.property('lessons');",
+                  "    pm.expect(body.lessons).to.be.an('array');",
+                  "});",
+                  "",
+                  "pm.test('hay al menos una lección', () => {",
+                  "    pm.expect(body.lessons.length).to.be.greaterThan(0);",
+                  "});",
+                  "",
+                  "pm.test('lección tiene id, title, branch, exercises', () => {",
+                  "    const lesson = body.lessons[0];",
+                  "    pm.expect(lesson.id).to.be.a('string');",
+                  "    pm.expect(lesson.title).to.be.a('string');",
+                  "    pm.expect(['aritmetica', 'fracciones', 'porcentajes', 'numeros']).to.include(lesson.branch);",
+                  "    pm.expect(lesson.exercises).to.be.an('array');",
+                  "    pm.expect(lesson.exercises.length).to.be.greaterThan(0);",
+                  "});",
+                  "",
+                  "pm.test('guardo el id de la primera lección para el siguiente request', () => {",
+                  "    pm.environment.set('LESSON_ID', body.lessons[0].id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{JWT_TOKEN}}" }
+            ],
+            "url": {
+              "raw": "{{BASE_URL}}/api/lessons",
+              "host": ["{{BASE_URL}}"],
+              "path": ["api", "lessons"]
+            },
+            "description": "Catálogo completo de lecciones. Requiere JWT."
+          }
+        },
+        {
+          "name": "Get lesson by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('responde { lesson: { ... } }', () => {",
+                  "    pm.expect(body).to.have.property('lesson');",
+                  "    pm.expect(body.lesson).to.be.an('object');",
+                  "});",
+                  "",
+                  "const lesson = body.lesson;",
+                  "",
+                  "pm.test('lesson tiene id que matchea el path', () => {",
+                  "    pm.expect(lesson.id).to.equal(pm.environment.get('LESSON_ID'));",
+                  "});",
+                  "",
+                  "pm.test('cada exercise tiene los campos requeridos', () => {",
+                  "    pm.expect(lesson.exercises).to.be.an('array');",
+                  "    lesson.exercises.forEach((ex) => {",
+                  "        pm.expect(ex.id).to.be.a('string');",
+                  "        pm.expect(['multiple_choice', 'fill_blank']).to.include(ex.type);",
+                  "        pm.expect(ex.question).to.be.a('string');",
+                  "        pm.expect(ex.correctAnswer).to.be.a('string');",
+                  "        pm.expect(ex.explanation).to.be.a('string');",
+                  "        pm.expect(ex.points).to.be.a('number');",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{JWT_TOKEN}}" }
+            ],
+            "url": {
+              "raw": "{{BASE_URL}}/api/lessons/{{LESSON_ID}}",
+              "host": ["{{BASE_URL}}"],
+              "path": ["api", "lessons", "{{LESSON_ID}}"]
+            },
+            "description": "Detalle de una lección. Por default usa el `LESSON_ID` del environment (que el request anterior actualiza con la primera lección del catálogo)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Progress",
+      "item": [
+        {
+          "name": "Save progress",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Garantiza que tengamos un JWT válido antes de pegar; si falta, sugiere correr Login primero.",
+                  "if (!pm.environment.get('JWT_TOKEN')) {",
+                  "    throw new Error('No hay JWT_TOKEN en el environment. Corré primero Auth > Login.');",
+                  "}",
+                  "// LESSON_ID también es requerido (lo setea Lessons > Get all lessons, pero le damos default).",
+                  "if (!pm.environment.get('LESSON_ID')) {",
+                  "    pm.environment.set('LESSON_ID', 'arit-suma-basica');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('body tiene los stats post-completar', () => {",
+                  "    pm.expect(body.score).to.be.a('number');",
+                  "    pm.expect(body.streak).to.be.a('number').and.to.be.at.least(1);",
+                  "    pm.expect(body.bestStreak).to.be.a('number');",
+                  "    pm.expect(body.totalPoints).to.be.a('number');",
+                  "    pm.expect(body.level).to.be.a('number').and.to.be.at.least(1);",
+                  "    pm.expect(body.attemptsCount).to.be.a('number').and.to.be.at.least(1);",
+                  "    pm.expect(body.leveledUp).to.be.a('boolean');",
+                  "});",
+                  "",
+                  "pm.test('bestStreak >= streak (invariante)', () => {",
+                  "    pm.expect(body.bestStreak).to.be.at.least(body.streak);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{JWT_TOKEN}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lessonId\": \"{{LESSON_ID}}\",\n  \"score\": 35,\n  \"wrongAnswers\": []\n}"
+            },
+            "url": {
+              "raw": "{{BASE_URL}}/api/progress",
+              "host": ["{{BASE_URL}}"],
+              "path": ["api", "progress"]
+            },
+            "description": "Marca una lección como completa. El backend recalcula streak, bestStreak, totalPoints y level dentro de una transacción."
+          }
+        },
+        {
+          "name": "List my progress",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test('items es array', () => {",
+                  "    pm.expect(body.items).to.be.an('array');",
+                  "});",
+                  "",
+                  "pm.test('cada item tiene lessonId, score, attemptsCount', () => {",
+                  "    body.items.forEach((it) => {",
+                  "        pm.expect(it.lessonId).to.be.a('string');",
+                  "        pm.expect(it.score).to.be.a('number');",
+                  "        pm.expect(it.attemptsCount).to.be.a('number');",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{JWT_TOKEN}}" }
+            ],
+            "url": {
+              "raw": "{{BASE_URL}}/api/progress",
+              "host": ["{{BASE_URL}}"],
+              "path": ["api", "progress"]
+            },
+            "description": "Devuelve todo el progreso del usuario autenticado."
+          }
+        }
+      ]
+    }
+  ]
+}
